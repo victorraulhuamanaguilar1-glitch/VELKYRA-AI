@@ -223,6 +223,11 @@ object Prefs {
         get() = s("correo_clave", "")
         set(v) = ps("correo_clave", v.trim())
 
+    /** Mostrar en la laptop (VELKYRA PC Link) los mensajes y llamadas que llegan al celular. */
+    var avisosEnPc: Boolean
+        get() = b("avisos_pc", true)
+        set(v) = pb("avisos_pc", v)
+
     var ciudad: String
         get() = s("ciudad", "")
         set(v) = ps("ciudad", v.trim())

@@ -181,6 +181,7 @@ class ServicioEscucha : Service() {
         })
         cargarModelo()
         principal.postDelayed(vigia, 4000)
+        PcEventos.iniciar(applicationContext) // canal con la laptop (si está conectada)
     }
 
     /**

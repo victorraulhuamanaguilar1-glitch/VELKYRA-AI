@@ -170,6 +170,28 @@
         </activity>
 
         <activity
+            android:name=".PantallaPcActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <activity
+            android:name=".EnviarPcActivity"
+            android:exported="true"
+            android:label="Enviar a mi laptop"
+            android:icon="@mipmap/ic_launcher"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".ComandosActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

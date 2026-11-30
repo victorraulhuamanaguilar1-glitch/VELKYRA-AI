@@ -215,6 +215,7 @@ class Cerebro(private val ctx: Context) {
         }
 
         // --- Funciones nuevas: encontrar el celular, rutina, modos, traductor, cámara, pantalla, mensajes, gastos, correo, respaldo
+        laptop2(f, cb)?.let { return it }
         nuevas2(f, cb)?.let { return it }
         nuevas(f, cb)?.let { return it }
 
@@ -704,6 +705,174 @@ class Cerebro(private val ctx: Context) {
     }
 
     // =====================================================================
+    //  Laptop 2: pantalla, archivos, oficina por voz
+    // =====================================================================
+
+    private val rEnLaptop = "(?:en|de|a|desde|con|al) (?:la|mi) (?:laptop|lap top|pc|computadora|compu|portatil)"
+
+    private fun laptop2(f: Frase, cb: (Yarvis.Respuesta) -> Unit): Yarvis.Respuesta? {
+        val t = f.t
+        if (!f.tiene("\\b(la|mi|tu) (laptop|lap top|pc|computadora|compu|portatil)\\b") || f.tiene("^(que es|como funciona|cuanto cuesta|cual es la mejor|recomiendame)")) return null
+        if (!PcLink.conectada && !f.tiene("(conecta|vincula|enlaza|empareja)")) {
+            return R("Primero conectemos su laptop, $tr. Abra VELKYRA PC Link en la laptop y dígame: conecta con mi laptop.")
+        }
+
+        // Ver y manejar la pantalla
+        if (f.tiene("((muestra|muestrame|ensename|ver|veo|abre|quiero ver) (la )?pantalla|controla|manejar|maneja|control remoto|tomar el control)")) {
+            return R("Abriendo la pantalla de ${PcLink.nombre}, $tr. Toque para hacer clic; mantenga para clic derecho; dos dedos para la rueda.", cerrar = true) {
+                lanzar(Intent(ctx, PantallaPcActivity::class.java))
+            }
+        }
+        // Captura de la pantalla de la laptop
+        if (f.tiene("(captura|foto|pantallazo) (de )?(la )?(pantalla )?(de |en )?(la|mi) (laptop|pc|computadora|compu)")) {
+            return fondo(cb) {
+                if (!PcLink.ubicar()) return@fondo R("No encuentro su laptop en el wifi, $tr.")
+                val b = PcLink.pantalla(1920, 85) ?: return@fondo R("No pude capturar la pantalla de la laptop, $tr.")
+                val f2 = java.io.File(ctx.cacheDir, "Laptop_${System.currentTimeMillis()}.jpg").apply { writeBytes(b) }
+                val v = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, f2.name)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/ODIN")
+                }
+                val u = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
+                if (u != null) ctx.contentResolver.openOutputStream(u)?.use { it.write(b) }
+                f2.delete()
+                R("Listo, $tr. Guardé la captura de la laptop en Imágenes, carpeta ODIN.", cerrar = true) {
+                    if (u != null) lanzar(Intent(Intent.ACTION_VIEW).setDataAndType(u, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                }
+            }
+        }
+
+        // Pasar archivos: celular → laptop
+        Regex("(?:manda|mandale|envia|enviale|pasa|pasale|copia)(?:r)? (?:la |el |mi )?(?:ultima |ultimo )(foto|imagen|captura|video|descarga|archivo descargado|audio|grabacion)s? (?:que tome |que hice )?(?:a|al|en|hacia) (?:la|mi) (?:laptop|pc|computadora|compu)").find(t)?.let { m ->
+            val tipo = when {
+                m.groupValues[1].startsWith("video") -> "video"
+                m.groupValues[1].startsWith("captura") -> "captura"
+                m.groupValues[1].startsWith("descarga") || m.groupValues[1].startsWith("archivo") -> "descarga"
+                m.groupValues[1].startsWith("audio") || m.groupValues[1].startsWith("grabacion") -> "audio"
+                else -> "foto"
+            }
+            return fondo(cb) {
+                val u = PcArchivos.ultimo(ctx, tipo) ?: return@fondo R("No encontré ninguna ${m.groupValues[1]} en el celular, $tr.")
+                R(PcArchivos.enviar(ctx, listOf(u)))
+            }
+        }
+        // Pasar archivos: laptop → celular
+        Regex("^(?:pasame|traeme|mandame|enviame|bajame|descarga|manda al celular|pasa al celular|envia al celular)(?: el archivo| el documento| la foto| el pdf| el excel| el word| la presentacion)? (.+?) $rEnLaptop$").find(t)?.let { m ->
+            val q = f.originalDeGrupo(m, 1).replace(Regex("(?i)^((el|la|los|las|del|de|archivo|documento)\\s+)+"), "")
+            return fondo(cb) { traerDeLaptop(q, cb) }
+        }
+
+        // Dictado continuo
+        if (f.tiene("(dicta|dictado|modo dictado|escribe lo que (te )?diga|voy a dictar)")) {
+            return esperar("Listo, $tr. Dicte y lo escribo en la laptop donde esté el cursor. Diga «coma», «punto» o «nueva línea». Para terminar diga «termina el dictado».") { f2 -> dictar(f2) }
+        }
+
+        // Crear documentos de Word
+        Regex("^(?:crea|creame|haz|hazme|redacta|redactame|escribe|escribeme|elabora|elaborame|prepara|preparame)(?: un| una)? (documento|informe|oficio|solicitud|carta|memorandum|memorando|acta|resumen|ensayo|plan|reporte|monografia|discurso|comunicado|cv|curriculum)(?: de trabajo)? (?:sobre|de|para|acerca de|con|del|dirigido a|dirigida a)? ?(.+?) $rEnLaptop$").find(t)?.let { m ->
+            val tipo = m.groupValues[1]
+            val tema = f.originalDeGrupo(m, 2)
+            if (!CerebroIA.disponible()) return R("Para redactar documentos necesito la inteligencia artificial activa, $tr.")
+            return fondo(cb) {
+                val texto = try {
+                    CerebroIA.preguntar("Redacta un $tipo sobre: $tema", buscar = false, recordar = false, sistemaFijo = """
+                        Eres un redactor profesional en Perú. Redacta el documento completo que te piden, listo para usar, en español formal y claro.
+                        Si es un documento administrativo (oficio, solicitud, informe, memorando, carta), usa el formato peruano habitual:
+                        lugar y fecha (${Prefs.ciudad.ifBlank { "Chupa" }}, ${SimpleDateFormat("d 'de' MMMM 'de' yyyy", es).format(Date())}), número, destinatario, asunto, cuerpo, despedida y firma de ${Prefs.nombre.ifBlank { "el remitente" }}.
+                        Usa '# ' para el título, '## ' para subtítulos, '- ' para viñetas. Sin comentarios tuyos antes ni después.
+                    """.trimIndent())
+                } catch (e: Exception) { return@fondo R(CerebroIA.mensajeError(e), cerrar = true, detalle = CerebroIA.detalle(e)) }
+                val titulo = "${tipo.replaceFirstChar { it.uppercase() }} - ${tema.take(45)}"
+                R(PcLink.ordenCon("documento", texto, mapOf("titulo" to titulo)), cerrar = true)
+            }
+        }
+
+        // Documentos recientes y abrir archivos
+        if (f.tiene("((documentos|archivos) recientes|ultimos (documentos|archivos)|que (documentos|archivos) (use|abri|trabaje))")) return fondo(cb) { R(PcLink.ordenCon("recientes", "5", emptyMap())) }
+        Regex("^(?:abre|abreme|abrir)(?: el| la)? (ultimo documento|ultimo archivo|documento .+|archivo .+|excel .+|word .+|pdf .+) $rEnLaptop$").find(t)?.let { m ->
+            val q = f.originalDeGrupo(m, 1).replace(Regex("(?i)^(documento|archivo|excel|word|pdf)\\s+"), "")
+            return fondo(cb) { R(PcLink.ordenCon("abrir_reciente", if (q.lowercase().startsWith("ultimo")) "ultimo" else q, emptyMap()), cerrar = true) }
+        }
+        // Imprimir
+        Regex("^(?:imprime|imprimir|imprimeme|manda a imprimir)(?: el| la)? ?(.*?) $rEnLaptop$").find(t)?.let { m ->
+            val q = f.originalDeGrupo(m, 1).trim().replace(Regex("(?i)^(archivo|documento)\\s+"), "")
+            return fondo(cb) { R(PcLink.ordenCon("imprimir", q, emptyMap()), cerrar = true) }
+        }
+        // Que la laptop hable
+        Regex("^(?:di|dile|habla|que (?:la laptop|la pc|la computadora) diga|anuncia) $rEnLaptop (?:que )?(.+)$|^(?:di|anuncia) (.+?) $rEnLaptop$").find(t)?.let { m ->
+            val texto = m.groups[1]?.let { f.originalDeGrupo(m, 1) } ?: f.originalDeGrupo(m, 2)
+            return fondo(cb) { R(PcLink.ordenCon("hablar", texto, emptyMap()), cerrar = true) }
+        }
+        if (f.tiene("(activa|enciende|muestra)(me)? (los )?avisos $rEnLaptop")) { Prefs.avisosEnPc = true; return R("Listo, $tr. Le mostraré en la laptop los mensajes y llamadas que lleguen.") }
+        if (f.tiene("(desactiva|apaga|quita|no muestres)(me)? (los )?avisos $rEnLaptop")) { Prefs.avisosEnPc = false; return R("Ya no le mostraré avisos en la laptop, $tr.") }
+        return null
+    }
+
+    /** Busca un archivo en la laptop y lo trae al celular. Se llama desde un hilo secundario. */
+    private fun traerDeLaptop(q: String, cb: (Yarvis.Respuesta) -> Unit): Yarvis.Respuesta {
+        val lista = try { org.json.JSONArray(PcLink.ordenCon("buscar_archivo", q, emptyMap())) } catch (_: Exception) { null }
+            ?: return R("No pude buscar en la laptop, $tr.")
+        if (lista.length() == 0) return R("No encontré «$q» en la laptop, $tr. Busqué en Escritorio, Documentos, Descargas, Imágenes, Videos y Música.")
+        fun traer(i: Int): Yarvis.Respuesta {
+            val o = lista.getJSONObject(i)
+            val u = PcArchivos.recibir(ctx, o.getString("id"), o.getString("nombre"))
+            return if (u != null) R("Listo, $tr. «${o.getString("nombre")}» ya está en su celular, en Descargas, carpeta ODIN.", cerrar = true) {
+                lanzar(Intent(Intent.ACTION_VIEW).setDataAndType(u, android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(o.getString("nombre").substringAfterLast('.', "").lowercase()) ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } else R("No pude traer el archivo, $tr.")
+        }
+        if (lista.length() == 1) return traer(0)
+        val orden = listOf("el primero", "el segundo", "el tercero")
+        val nombres = (0 until minOf(3, lista.length())).joinToString(". ") { "${orden[it].replaceFirstChar { c -> c.uppercase() }}: ${lista.getJSONObject(it).getString("nombre")}" }
+        return esperar("Encontré varios, $tr. $nombres. ¿Cuál le paso?") { f2 ->
+            val i = when {
+                f2.tiene("(primer|uno|1)") -> 0
+                f2.tiene("(segund|dos|2)") -> 1
+                f2.tiene("(tercer|tres|3)") -> 2
+                else -> (0 until lista.length()).firstOrNull { Frase.normalizar(lista.getJSONObject(it).getString("nombre")).contains(f2.t) } ?: -1
+            }
+            if (i < 0 || i >= lista.length()) R("No entendí cuál, $tr.", cerrar = true) else fondo(cb) { traer(i) }
+        }
+    }
+
+    /** Un trozo de dictado: lo escribe en la laptop con la puntuación dicha y sigue escuchando. */
+    private fun dictar(f: Frase): Yarvis.Respuesta {
+        if (f.tiene("^(termina|terminar|fin|para|deten|detener|salir|sal|listo|ya esta|eso es todo)( el| del)? ?(dictado)?$|termina el dictado")) {
+            return R("Dictado terminado, $tr.", cerrar = true)
+        }
+        if (f.tiene("^(borra|borrar) (eso|lo ultimo|la ultima palabra)$")) {
+            Thread { PcLink.control(org.json.JSONObject().put("tipo", "tecla").put("tecla", "ctrl+backspace")) }.start()
+            return esperar("") { f2 -> dictar(f2) }
+        }
+        val texto = puntuar(f.original)
+        Thread { PcLink.ordenCon("dictar", texto, emptyMap()) }.start()
+        return esperar("") { f2 -> dictar(f2) }
+    }
+
+    private var dictadoNuevaOracion = true
+
+    private fun puntuar(s: String): String {
+        var t = " " + s.trim() + " "
+        val reglas = listOf(
+            "(?i)\\s+punto y aparte\\s+" to ".\n", "(?i)\\s+punto y seguido\\s+" to ". ", "(?i)\\s+(nueva linea|nueva línea|nuevo parrafo|nuevo párrafo|salto de linea|salto de línea)\\s+" to "\n",
+            "(?i)\\s+punto y coma\\s+" to "; ", "(?i)\\s+dos puntos\\s+" to ": ", "(?i)\\s+coma\\s+" to ", ", "(?i)\\s+punto\\s+" to ". ",
+            "(?i)\\s+(signo de interrogacion|signo de interrogación|signo de pregunta)\\s+" to "? ", "(?i)\\s+(signo de exclamacion|signo de exclamación)\\s+" to "! ",
+            "(?i)\\s+abre parentesis\\s+" to " (", "(?i)\\s+cierra parentesis\\s+" to ") ", "(?i)\\s+(guion|guión)\\s+" to " - ", "(?i)\\s+comillas\\s+" to " \""
+        )
+        for ((r, v) in reglas) t = t.replace(Regex(r), v)
+        t = t.trim(' ')
+        // Mayúscula al empezar oración
+        val sb = StringBuilder()
+        var mayus = dictadoNuevaOracion
+        for (ch in t) {
+            if (mayus && ch.isLetter()) { sb.append(ch.uppercaseChar()); mayus = false } else sb.append(ch)
+            if (ch == '.' || ch == '?' || ch == '!' || ch == '\n') mayus = true
+        }
+        dictadoNuevaOracion = mayus
+        val r = sb.toString()
+        return if (r.endsWith("\n")) r else "$r "
+    }
+
+    // =====================================================================
     //  Funciones nuevas (v3.2): programados, grabadora, memoria, cumpleaños, laptop, lugares, antirrobo, cambio
     // =====================================================================
 
@@ -903,6 +1072,23 @@ class Cerebro(private val ctx: Context) {
         val sinPc = Regex("\\s*(?:en|de|a|con)?\\s*(?:la|mi)?\\s*$rLaptop\\s*").replace(t, " ").trim()
         return when {
             f.tiene("cancela (el )?apagado") -> "cancelar" to ""
+            f.tiene("^(guarda|guardar) (el |este |ese )?(documento|archivo|cambios|trabajo|esto)") -> "tecla" to "ctrl+s"
+            f.tiene("^(deshaz|deshacer|deshaz eso)") -> "tecla" to "ctrl+z"
+            f.tiene("^(rehaz|rehacer)") -> "tecla" to "ctrl+y"
+            f.tiene("^(copia|copiar) (eso|esto|lo seleccionado)?") -> "tecla" to "ctrl+c"
+            f.tiene("^(pega|pegar)") -> "tecla" to "ctrl+v"
+            f.tiene("^(corta|cortar) (eso|esto)") -> "tecla" to "ctrl+x"
+            f.tiene("^(selecciona|seleccionar) todo") -> "tecla" to "ctrl+a"
+            f.tiene("^(cierra|cerrar) (la |esta |esa )?ventana") -> "tecla" to "alt+f4"
+            f.tiene("^(cambia|cambiar) (de )?ventana") -> "tecla" to "alt+tab"
+            f.tiene("^(minimiza todo|muestra el escritorio|ve al escritorio|mostrar escritorio)") -> "tecla" to "win+d"
+            f.tiene("pantalla completa") -> "tecla" to "f11"
+            f.tiene("^(presiona|dale|aprieta|pulsa) (enter|intro)") -> "tecla" to "enter"
+            f.tiene("^(presiona|dale|aprieta|pulsa) (escape|esc)") -> "tecla" to "esc"
+            f.tiene("^(recarga|actualiza) (la )?pagina") -> "tecla" to "f5"
+            f.tiene("^(abre )?(una )?nueva pestana") -> "tecla" to "ctrl+t"
+            f.tiene("^(cierra|cerrar) (la |esta )?pestana") -> "tecla" to "ctrl+w"
+            f.tiene("^(busca|buscar) en (la )?pagina") -> "tecla" to "ctrl+f"
             f.tiene("^(apaga|apagar)") -> "apagar" to ""
             f.tiene("^(reinicia|reiniciar)") -> "reiniciar" to ""
             f.tiene("^(suspende|hiberna|pon a dormir|duerme)") -> "suspender" to ""

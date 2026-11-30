@@ -309,7 +309,12 @@ class AjustesActivity : Base() {
                 }
             }.start()
         }, arriba = dp(8))
-        if (PcLink.conectada) pc.agregar(boton("DESCONECTAR LAPTOP", false) { PcLink.desconectar(); dibujar() }, arriba = dp(8))
+        if (PcLink.conectada) {
+            pc.agregar(boton("🖥️ VER Y MANEJAR LA PANTALLA", true) { startActivity(Intent(this, PantallaPcActivity::class.java)) }, arriba = dp(8))
+            pc.agregar(interruptor("Avisos en la laptop", "Mostrar (y leer en voz alta) en la laptop los mensajes y llamadas que llegan al celular.", Prefs.avisosEnPc) { Prefs.avisosEnPc = it }, arriba = dp(8))
+            pc.agregar(texto("Desde la laptop también puede hablarle a ODÍN: botón «Hablar» o Ctrl+Alt+O. Para pasar archivos: en el celular, Compartir › «Enviar a mi laptop»; en la laptop, clic derecho › Enviar a › Celular (ODÍN).", 13f, Ui.TEXTO_SUAVE), arriba = dp(8))
+            pc.agregar(boton("DESCONECTAR LAPTOP", false) { PcLink.desconectar(); dibujar() }, arriba = dp(8))
+        }
 
         // PERMISOS
         val per = seccion("Permisos")

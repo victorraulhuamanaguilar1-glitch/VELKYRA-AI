@@ -166,6 +166,7 @@ class ServicioNotificaciones : NotificationListenerService() {
         }
 
         if (esMensaje) try { Bandeja.agregar(app, tituloLimpio, texto.take(600)) } catch (_: Exception) {}
+        if (esMensaje && !silencioso) PcEventos.aviso("Mensaje de $tituloLimpio ($app)", texto.take(240))
         if (silencioso) return
         // Chat asistido: ODÍN propone una respuesta y pregunta antes de enviarla
         if (esMensaje && responder != null && ChatAsistido.coincide(tituloLimpio)) {

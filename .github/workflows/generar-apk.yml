@@ -121,8 +121,8 @@ jobs:
           python-version: "3.11"
       - name: Crear VELKYRA_PC_Link.exe
         run: |
-          python -m pip install --upgrade pip pyinstaller
-          pyinstaller --onefile --noconsole --name VELKYRA_PC_Link pc/velkyra_pc_link.py
+          python -m pip install --upgrade pip pyinstaller python-docx pillow
+          pyinstaller --onefile --noconsole --name VELKYRA_PC_Link --collect-data docx --hidden-import PIL.ImageGrab pc/velkyra_pc_link.py
       - name: Publicar junto al APK
         uses: softprops/action-gh-release@v2
         with:

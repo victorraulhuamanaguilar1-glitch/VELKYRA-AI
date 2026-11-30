@@ -74,6 +74,94 @@ object PcLink {
         return intentar(nueva.first) ?: "Su laptop no respondió, $tr."
     }
 
+    // --- Pantalla, control, archivos y eventos (PC Link 2) ---------------------------------------
+
+    private val token get() = sp().getString("pc_token", "").orEmpty()
+    private fun base() = "http://$ip:$PUERTO_HTTP"
+
+    /** Captura de la pantalla de la laptop (JPEG). Se llama desde un hilo secundario. */
+    fun pantalla(ancho: Int = 1280, calidad: Int = 55): ByteArray? = try {
+        val c = URL("${base()}/pantalla?token=$token&ancho=$ancho&calidad=$calidad").openConnection() as HttpURLConnection
+        c.connectTimeout = 3000; c.readTimeout = 8000
+        try { if (c.responseCode == 200) c.inputStream.use { it.readBytes() } else null } finally { c.disconnect() }
+    } catch (_: Exception) { null }
+
+    /** Mouse y teclado: {"tipo":"clic","x":0.5,"y":0.5} · {"tipo":"texto","texto":"hola"} · {"tipo":"tecla","tecla":"ctrl+s"}. */
+    fun control(datos: JSONObject): Boolean = try {
+        post(ip, "/control", datos.put("token", token)).optBoolean("ok")
+    } catch (_: Exception) { false }
+
+    /** Manda un archivo a la laptop (queda en Descargas › Del celular). Devuelve el mensaje de la laptop o null si falló. */
+    fun subir(nombre: String, entrada: java.io.InputStream, tam: Long): String? {
+        val nom = android.net.Uri.encode(nombre)
+        fun intentar(direccion: String): String? = try {
+            val c = URL("http://$direccion:$PUERTO_HTTP/subir?token=$token&nombre=$nom").openConnection() as HttpURLConnection
+            try {
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.connectTimeout = 4000
+                c.readTimeout = 120000
+                if (tam > 0) c.setFixedLengthStreamingMode(tam) else c.setChunkedStreamingMode(64 * 1024)
+                c.setRequestProperty("Content-Type", "application/octet-stream")
+                c.outputStream.use { o -> entrada.copyTo(o, 64 * 1024) }
+                if (c.responseCode == 200) JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("msg", "Enviado.") else null
+            } finally { c.disconnect() }
+        } catch (_: Exception) { null }
+        return intentar(ip)
+    }
+
+    /** Se asegura de saber la IP actual de la laptop (por si el router la cambió). */
+    fun ubicar(): Boolean {
+        if (!conectada) return false
+        if (estaEnLinea(ip)) return true
+        val n = buscar() ?: return false
+        sp().edit().putString("pc_ip", n.first).apply()
+        return true
+    }
+
+    private fun estaEnLinea(direccion: String): Boolean = try {
+        val c = URL("http://$direccion:$PUERTO_HTTP/estado").openConnection() as HttpURLConnection
+        c.connectTimeout = 1500; c.readTimeout = 2000
+        try { c.responseCode == 200 } finally { c.disconnect() }
+    } catch (_: Exception) { false }
+
+    /** Descarga un archivo que la laptop ofreció. */
+    fun descargar(id: String, destino: java.io.File): Boolean = try {
+        val c = URL("${base()}/descargar?token=$token&id=$id").openConnection() as HttpURLConnection
+        c.connectTimeout = 4000; c.readTimeout = 120000
+        try {
+            if (c.responseCode == 200) { c.inputStream.use { i -> destino.outputStream().use { i.copyTo(it) } }; true } else false
+        } finally { c.disconnect() }
+    } catch (_: Exception) { false }
+
+    /** Espera (hasta 25 s) a que pase algo en la laptop. Null si no hay conexión. */
+    fun esperar(): JSONObject? = try {
+        val c = URL("${base()}/esperar?token=$token").openConnection() as HttpURLConnection
+        c.connectTimeout = 3000; c.readTimeout = 35000
+        try {
+            when (c.responseCode) {
+                200 -> JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                403 -> JSONObject().put("tipo", "sin_permiso")
+                else -> null
+            }
+        } finally { c.disconnect() }
+    } catch (_: Exception) { null }
+
+    /** Le manda a la laptop lo que ODÍN respondió (lo muestra y lo dice con su voz). */
+    fun responder(texto: String) {
+        try { post(ip, "/respuesta", JSONObject().put("token", token).put("texto", texto).put("hablar", true)) } catch (_: Exception) {}
+    }
+
+    /** Orden con datos extra (título de un documento, aviso…). Se llama desde un hilo secundario. */
+    fun ordenCon(accion: String, valor: String, extra: Map<String, String>): String {
+        val j = JSONObject().put("token", token).put("accion", accion).put("valor", valor)
+        for ((k, v) in extra) j.put(k, v)
+        return try { post(ip, "/orden", j).optString("msg") } catch (_: Exception) {
+            if (ubicar()) try { post(ip, "/orden", j).optString("msg") } catch (_: Exception) { "Su laptop no respondió, ${Prefs.trato}." }
+            else "No encuentro su laptop en el wifi, ${Prefs.trato}."
+        }
+    }
+
     private fun post(direccion: String, ruta: String, cuerpo: JSONObject): JSONObject {
         val c = URL("http://$direccion:$PUERTO_HTTP$ruta").openConnection() as HttpURLConnection
         try {

@@ -25,7 +25,9 @@ class ComandosActivity : Base() {
         "Encontrar el celular y copias" to listOf("¿Dónde estás?", "Activa los aplausos", "Haz una copia de seguridad"),
         "Reuniones y memoria" to listOf("Graba la reunión", "Termina la grabación", "Comparte el acta", "Recuerda que dejé las llaves en el cajón", "¿Dónde dejé las llaves?", "¿Qué te pedí recordar?"),
         "Mensajes programados y cumpleaños" to listOf("Mañana a las 7 mándale a Juan que buenos días", "Mis mensajes programados", "¿Quién cumple años esta semana?", "El cumpleaños de Juan es el 5 de mayo"),
-        "Mi laptop" to listOf("Conecta con mi laptop", "Pon música andina en la laptop", "Abre Word en la laptop", "Sube el volumen de la laptop", "Apaga la laptop", "Cancela el apagado"),
+        "Mi laptop" to listOf("Conecta con mi laptop", "Muéstrame la pantalla de la laptop", "Pon música andina en la laptop", "Abre Word en la laptop", "Sube el volumen de la laptop", "Apaga la laptop", "Cancela el apagado"),
+        "Archivos con la laptop" to listOf("Manda la última foto a la laptop", "Pásame el archivo informe mensual de la laptop", "Toma una captura de la laptop", "(Compartir › Enviar a mi laptop)"),
+        "Oficina por voz en la laptop" to listOf("Dicta en la laptop", "Redacta un oficio para el alcalde solicitando… en la laptop", "Mis documentos recientes de la laptop", "Abre el último documento en la laptop", "Guarda el documento en la laptop", "Imprime esto en la laptop", "Di en la laptop que la reunión empieza en 5 minutos"),
         "Lugares, seguridad y dinero" to listOf("Cuando llegue a Juliaca recuérdame comprar tinta", "Guarda este lugar como mi casa", "Activa el antirrobo", "¿A cómo está el dólar?", "Convierte 100 dólares a soles"),
         "Control de ODÍN" to listOf("Deja de escuchar", "Activa la escucha", "Cancela", "Adiós")
     )

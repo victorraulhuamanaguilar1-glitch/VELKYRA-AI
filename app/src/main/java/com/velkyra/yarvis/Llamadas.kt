@@ -63,6 +63,7 @@ object Llamadas {
     }
 
     private fun anunciar(ctx: Context, e: Entrante) {
+        PcEventos.aviso("📞 Llamada entrante", "Le llama ${e.quien}${if (e.app.isNotBlank()) " (${e.app})" else ""}")
         // Baja el timbre mientras le pregunto, para poder escucharle
         silenciarTimbre(ctx)
         principal.postDelayed({ restaurarTimbre() }, 25_000)
